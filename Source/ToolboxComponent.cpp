@@ -318,6 +318,38 @@ void ToolboxComponent::KnobGridComponent::mouseDown(const juce::MouseEvent& e) {
     
     if (index >= 0 && index < owner.knobImagePaths.size()) {
         owner.selectedKnobPath = owner.knobImagePaths[index];
+        
+        // Get colors from the selected knob style and update palette
+        juce::String path = owner.knobImagePaths[index];
+        juce::Colour outer, inner, indicator;
+        
+        if (path.startsWith("__saved__")) {
+            juce::File styleFile(path.substring(9));
+            if (auto xml = juce::XmlDocument::parse(styleFile)) {
+                outer = juce::Colour((juce::uint32)xml->getIntAttribute("outer", 0xff3a3a4a));
+                inner = juce::Colour((juce::uint32)xml->getIntAttribute("inner", 0xff2a2a3a));
+                indicator = juce::Colour((juce::uint32)xml->getIntAttribute("indicator", 0xff7ac0a0));
+            } else {
+                outer = juce::Colour(0xff3a3a4a); inner = juce::Colour(0xff2a2a3a); indicator = juce::Colour(0xff7ac0a0);
+            }
+        } else if (path == "__default__") {
+            outer = juce::Colour(0xff3a3a4a); inner = juce::Colour(0xff2a2a3a); indicator = juce::Colour(0xff7ac0a0);
+        } else if (path == "__dark__") {
+            outer = juce::Colour(0xff1a1a2a); inner = juce::Colour(0xff0a0a1a); indicator = juce::Colour(0xffff6060);
+        } else if (path == "__light__") {
+            outer = juce::Colour(0xffc0c0c0); inner = juce::Colour(0xffe0e0e0); indicator = juce::Colour(0xff404040);
+        } else if (path == "__mint__") {
+            outer = juce::Colour(0xff2a4a4a); inner = juce::Colour(0xff1a3a3a); indicator = juce::Colour(0xff7ac0a0);
+        } else {
+            // Default for custom images
+            outer = juce::Colour(0xff3a3a4a); inner = juce::Colour(0xff2a2a3a); indicator = juce::Colour(0xff7ac0a0);
+        }
+        
+        // Update the palette with these colors
+        if (owner.onPaletteSelected) {
+            owner.onPaletteSelected(outer, inner, indicator);
+        }
+        
         repaint();
     }
 }
