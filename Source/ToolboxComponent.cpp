@@ -1,9 +1,10 @@
 #include "ToolboxComponent.h"
 
 ToolboxComponent::ToolboxComponent() {
-    // Load saved palettes and knob styles from file
+    // Load saved palettes, knob styles, and knob collection from file
     loadPalettesFromFile();
     loadSavedKnobStyles();
+    loadKnobCollectionFromFile();
     
     titleLabel.setText("TOOLBOX", juce::dontSendNotification);
     titleLabel.setFont(juce::Font(16.0f, juce::Font::bold));
@@ -489,6 +490,61 @@ void ToolboxComponent::loadSavedKnobStyles() {
     knobGridViewport.repaint();
 }
 
+void ToolboxComponent::saveKnobCollectionToFile() {
+    juce::File configDir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                           .getChildFile("VSTDesigner");
+    if (!configDir.isDirectory())
+        configDir.createDirectory();
+    
+    juce::File configFile = configDir.getChildFile("knobcollection.xml");
+    
+    juce::XmlElement root("KnobCollection");
+    
+    // Save all knob paths (except built-in ones which start with __)
+    for (const auto& path : knobImagePaths) {
+        if (!path.startsWith("__")) {
+            auto* elem = root.createNewChildElement("Knob");
+            elem->setAttribute("path", path);
+        }
+    }
+    
+    root.writeTo(configFile);
+}
+
+void ToolboxComponent::loadKnobCollectionFromFile() {
+    juce::File configFile = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                            .getChildFile("VSTDesigner").getChildFile("knobcollection.xml");
+    
+    if (!configFile.existsAsFile()) return;
+    
+    auto xml = juce::XmlDocument::parse(configFile);
+    if (!xml || xml->getTagName() != "KnobCollection") return;
+    
+    // Load custom knob paths (add after built-in ones)
+    for (auto* elem : xml->getChildIterator()) {
+        if (elem->getTagName() == "Knob") {
+            juce::String path = elem->getStringAttribute("path");
+            if (path.isNotEmpty() && !knobImagePaths.contains(path)) {
+                // Check if file still exists
+                if (juce::File(path).existsAsFile()) {
+                    knobImagePaths.add(path);
+                    
+                    // Create thumbnail
+                    auto img = juce::ImageFileFormat::loadFrom(juce::File(path));
+                    if (img.isValid()) {
+                        knobThumbnails.add(img.rescaled(40, 40, juce::Graphics::highResamplingQuality));
+                    } else {
+                        knobThumbnails.add(juce::Image());
+                    }
+                }
+            }
+        }
+    }
+    
+    if (knobGrid) knobGrid->updateSize();
+    knobGridViewport.repaint();
+}
+
 void ToolboxComponent::loadKnobsFromFolder(const juce::File& folder) {
     if (!folder.isDirectory()) return;
     
@@ -510,6 +566,9 @@ void ToolboxComponent::loadKnobsFromFolder(const juce::File& folder) {
     
     if (knobGrid) knobGrid->updateSize();
     knobGridViewport.repaint();
+    
+    // Save the collection
+    saveKnobCollectionToFile();
 }
 
 void ToolboxComponent::updateKnobList(const juce::StringArray& paths) {

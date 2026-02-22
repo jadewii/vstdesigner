@@ -72,6 +72,8 @@ public:
     void loadPalettesFromFile();
     void saveKnobStyleToCollection(const juce::String& name, juce::Colour outer, juce::Colour inner, juce::Colour indicator);
     void loadSavedKnobStyles();
+    void saveKnobCollectionToFile();
+    void loadKnobCollectionFromFile();
     
 private:
     
