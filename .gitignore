@@ -1,0 +1,29 @@
+# Build directories
+build/
+cmake-build-*/
+
+# IDE files
+.idea/
+*.xcodeproj/
+*.xcworkspace/
+.vscode/
+
+# Compiled files
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+
+# macOS
+.DS_Store
+*.dSYM/
+
+# User-specific files
+*.user
+*.suo
+
+# JUCE build artifacts
+Builds/
+JuceLibraryCode/
