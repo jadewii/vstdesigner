@@ -480,3 +480,60 @@ bool CodeExporter::exportFullProject(const ProjectData& project, const juce::Fil
     
     return success;
 }
+
+juce::String CodeExporter::generatePluginEditorCode(const ProjectData& project) {
+    juce::String code;
+    
+    code << "#include \"PluginEditor.h\"\n\n";
+    code << "ChaoticReverbAudioProcessorEditor::ChaoticReverbAudioProcessorEditor(ChaoticReverbAudioProcessor& p)\n";
+    code << "    : AudioProcessorEditor(&p), audioProcessor(p)\n";
+    code << "{\n";
+    code << "    setSize(" << project.canvasWidth << ", " << project.canvasHeight << ");\n\n";
+    
+    // Generate knob setup code for each control
+    for (const auto& ctrl : project.controls) {
+        if (ctrl.type == ControlType::Knob || 
+            ctrl.type == ControlType::HorizontalSlider ||
+            ctrl.type == ControlType::VerticalSlider) {
+            
+            juce::String paramName = ctrl.labelText.toLowerCase().replaceCharacter(' ', '_');
+            if (paramName.isEmpty()) paramName = ctrl.id;
+            
+            code << "    // " << ctrl.labelText << "\n";
+            code << "    " << ctrl.id << ".setSliderStyle(juce::Slider::";
+            code << getSliderStyleName(ctrl.type) << ");\n";
+            code << "    " << ctrl.id << ".setTextBoxStyle(juce::Slider::TextBoxBelow, false, 50, 15);\n";
+            code << "    " << ctrl.id << ".setColour(juce::Slider::rotarySliderFillColourId, juce::Colour(" 
+                 << colourToHex(ctrl.knobIndicatorColour) << "));\n";
+            code << "    " << ctrl.id << ".setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(" 
+                 << colourToHex(ctrl.knobOuterColour) << "));\n";
+            code << "    addAndMakeVisible(" << ctrl.id << ");\n\n";
+        }
+    }
+    
+    code << "}\n\n";
+    
+    code << "ChaoticReverbAudioProcessorEditor::~ChaoticReverbAudioProcessorEditor() {}\n\n";
+    
+    // Paint method
+    code << "void ChaoticReverbAudioProcessorEditor::paint(juce::Graphics& g)\n";
+    code << "{\n";
+    code << "    g.fillAll(juce::Colour(" << colourToHex(project.canvasBackgroundColour) << "));\n";
+    code << "}\n\n";
+    
+    // Resized method
+    code << "void ChaoticReverbAudioProcessorEditor::resized()\n";
+    code << "{\n";
+    
+    for (const auto& ctrl : project.controls) {
+        code << "    " << ctrl.id << ".setBounds(" 
+             << ctrl.bounds.getX() << ", " 
+             << ctrl.bounds.getY() << ", "
+             << ctrl.bounds.getWidth() << ", " 
+             << ctrl.bounds.getHeight() << ");\n";
+    }
+    
+    code << "}\n";
+    
+    return code;
+}

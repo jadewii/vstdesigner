@@ -12,6 +12,7 @@ public:
     static juce::String generateCustomLookAndFeel(const ProjectData& project);
     static bool exportToFolder(const ProjectData& project, const juce::File& folder);
     static bool exportFullProject(const ProjectData& project, const juce::File& folder);
+    juce::String generatePluginEditorCode(const ProjectData& project);
     
 private:
     static juce::String getControlTypeName(ControlType type);

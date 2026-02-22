@@ -66,6 +66,8 @@ private:
     void onCanvasClicked(juce::Point<int> position);
     void copySelectedControl();
     void pasteControl();
+    void exportToPlugin();
+    void buildAndTest();
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

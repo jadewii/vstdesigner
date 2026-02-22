@@ -214,6 +214,7 @@ MainComponent::MainComponent()
         // Also update the toolbox palette
         toolbox.updateSelectedPalette(outer, inner, indicator);
     };
+    toolbox.onExportToPlugin = [this]() { exportToPlugin(); };
     addAndMakeVisible(propertyPanel);
     
     // Connect canvas selection to property panel - also apply current palette if control clicked
@@ -656,4 +657,41 @@ void MainComponent::redo() {
     // Add it back to data and canvas (preserves colors)
     projectData.controls.push_back(data);
     canvas.addControlFromData(data);
+}
+
+void MainComponent::exportToPlugin() {
+    // Export UI to ChaoticReverb plugin project
+    juce::File pluginDir("/Users/jade/CascadeProjects/ChaoticReverb");
+    if (!pluginDir.isDirectory()) {
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
+            "Export", "ChaoticReverb project not found. Create it first.");
+        return;
+    }
+    
+    // Generate PluginEditor code from current canvas
+    CodeExporter exporter;
+    juce::String code = exporter.generatePluginEditorCode(projectData);
+    
+    juce::File editorFile = pluginDir.getChildFile("Source/PluginEditor.cpp");
+    editorFile.replaceWithText(code);
+    
+    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
+        "Export Complete", "UI exported to ChaoticReverb/Source/PluginEditor.cpp");
+}
+
+void MainComponent::buildAndTest() {
+    // First export the UI
+    exportToPlugin();
+    
+    // Build the plugin using a shell script
+    juce::File buildScript("/Users/jade/CascadeProjects/ChaoticReverb/build-and-test.sh");
+    if (buildScript.existsAsFile()) {
+        juce::ChildProcess process;
+        process.start("/bin/bash " + buildScript.getFullPathName());
+    } else {
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
+            "Build Script Missing", 
+            "Create build-and-test.sh in ChaoticReverb folder first.\n"
+            "Or run: cd /Users/jade/CascadeProjects/ChaoticReverb/build && cmake --build . && open *.app");
+    }
 }
