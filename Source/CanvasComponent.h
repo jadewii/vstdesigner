@@ -57,9 +57,8 @@ private:
 public:
     bool moveRowMode = true;  // When true, move entire row; when false, move single control
     
-    // Click-to-place mode
-    bool placingMode = false;
-    ControlType pendingPlaceType = ControlType::Knob;
+    // Click position for manual placement
+    juce::Point<int> lastClickPosition{-1, -1};  // Stores where user clicked on canvas
     std::function<void(ControlType, juce::Point<int>)> onPlaceControl;
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CanvasComponent)

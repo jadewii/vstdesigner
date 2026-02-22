@@ -22,11 +22,6 @@ void CanvasComponent::paint(juce::Graphics& g) {
     for (int y = 0; y < getHeight(); y += 20)
         g.drawHorizontalLine(y, 0, (float)getWidth());
     
-    // Show placing mode indicator
-    if (placingMode) {
-        g.setColour(juce::Colour(0x307ac0a0));
-        g.drawRect(getLocalBounds(), 3);
-    }
 }
 
 void CanvasComponent::resized() {
@@ -35,13 +30,8 @@ void CanvasComponent::resized() {
 }
 
 void CanvasComponent::mouseDown(const juce::MouseEvent& e) {
-    // Check if in placing mode
-    if (placingMode && onPlaceControl) {
-        onPlaceControl(pendingPlaceType, e.getPosition());
-        placingMode = false;
-        repaint();
-        return;
-    }
+    // Store click position for potential manual placement
+    lastClickPosition = e.getPosition();
     
     // Click on empty space deselects
     clearSelection();

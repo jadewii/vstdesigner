@@ -6,13 +6,7 @@ MainComponent::MainComponent()
     
     // Setup toolbox
     toolbox.onControlSelected = [this](ControlType type) {
-        // Enter placing mode - user clicks on canvas to place control
-        canvas.placingMode = true;
-        canvas.pendingPlaceType = type;
-        canvas.repaint();
-        placingControl = true;
-        
-        // Smart placement - place next to the currently selected control if same type
+        // Smart placement - use click position if set, otherwise place next to last control
         juce::Point<int> placePos;
         auto visibleArea = canvasViewport.getViewArea();
         
@@ -28,82 +22,82 @@ MainComponent::MainComponent()
             case ControlType::Label: defaultW = 80; defaultH = 25; break;
         }
         
-        // Find the LAST ADDED control of this type (last in the list, not rightmost)
+        // Find the LAST ADDED control of this type (for copying style later)
         DraggableControl* lastOfType = nullptr;
         for (int i = canvas.getNumControls() - 1; i >= 0; --i) {
             auto* ctrl = canvas.getControlAt(i);
             if (ctrl && ctrl->getData().type == type) {
                 lastOfType = ctrl;
-                break;  // Found the most recently added one
+                break;
             }
         }
         
-        if (lastOfType) {
-            auto bounds = lastOfType->getBounds();
-            // Use the last control's size for placement (since we'll copy it)
-            int useW = bounds.getWidth();
-            int useH = bounds.getHeight();
-            
-            // Place to the right of the rightmost control, at SAME Y (top aligned)
-            placePos.x = bounds.getRight() + spacing + useW / 2;
-            placePos.y = bounds.getY() + useH / 2;  // Same top position
-            
-            // If we'd go off the right edge, start a new row below
-            if (placePos.x + useW / 2 > projectData.canvasWidth - 20) {
-                placePos.x = bounds.getX() + useW / 2;
-                placePos.y = bounds.getBottom() + spacing + useH / 2;
-            }
-            
-            // Check for collision and find free spot
-            auto newBounds = juce::Rectangle<int>(placePos.x - useW/2, placePos.y - useH/2, useW, useH);
-            bool collision = true;
-            int attempts = 0;
-            while (collision && attempts < 20) {
-                collision = false;
-                for (int i = 0; i < canvas.getNumControls(); ++i) {
-                    auto* ctrl = canvas.getControlAt(i);
-                    if (ctrl && ctrl->getBounds().intersects(newBounds)) {
-                        collision = true;
-                        // Move right
-                        placePos.x += useW + spacing;
-                        if (placePos.x + useW/2 > projectData.canvasWidth - 20) {
-                            placePos.x = 50 + useW/2;
-                            placePos.y += useH + spacing;
-                        }
-                        newBounds = juce::Rectangle<int>(placePos.x - useW/2, placePos.y - useH/2, useW, useH);
-                        break;
-                    }
-                }
-                attempts++;
-            }
+        // Check if user clicked on canvas to specify placement position
+        if (canvas.lastClickPosition.x >= 0 && canvas.lastClickPosition.y >= 0) {
+            // Use the clicked position
+            placePos = canvas.lastClickPosition;
+            canvas.lastClickPosition = {-1, -1};  // Reset after use
         } else {
-            // No controls of this type yet - find a free spot starting from center
-            placePos = visibleArea.getCentre();
-            
-            auto newBounds = juce::Rectangle<int>(placePos.x - defaultW/2, placePos.y - defaultH/2, defaultW, defaultH);
-            bool collision = true;
-            int attempts = 0;
-            while (collision && attempts < 20) {
-                collision = false;
-                for (int i = 0; i < canvas.getNumControls(); ++i) {
-                    auto* ctrl = canvas.getControlAt(i);
-                    if (ctrl && ctrl->getBounds().intersects(newBounds)) {
-                        collision = true;
-                        placePos.x += defaultW + spacing;
-                        if (placePos.x + defaultW/2 > projectData.canvasWidth - 20) {
-                            placePos.x = 50 + defaultW/2;
-                            placePos.y += defaultH + spacing;
-                        }
-                        newBounds = juce::Rectangle<int>(placePos.x - defaultW/2, placePos.y - defaultH/2, defaultW, defaultH);
-                        break;
-                    }
+            if (lastOfType) {
+                auto bounds = lastOfType->getBounds();
+                int useW = bounds.getWidth();
+                int useH = bounds.getHeight();
+                
+                placePos.x = bounds.getRight() + spacing + useW / 2;
+                placePos.y = bounds.getY() + useH / 2;
+                
+                if (placePos.x + useW / 2 > projectData.canvasWidth - 20) {
+                    placePos.x = bounds.getX() + useW / 2;
+                    placePos.y = bounds.getBottom() + spacing + useH / 2;
                 }
-                attempts++;
+                
+                auto newBounds = juce::Rectangle<int>(placePos.x - useW/2, placePos.y - useH/2, useW, useH);
+                bool collision = true;
+                int attempts = 0;
+                while (collision && attempts < 20) {
+                    collision = false;
+                    for (int i = 0; i < canvas.getNumControls(); ++i) {
+                        auto* ctrl = canvas.getControlAt(i);
+                        if (ctrl && ctrl->getBounds().intersects(newBounds)) {
+                            collision = true;
+                            placePos.x += useW + spacing;
+                            if (placePos.x + useW/2 > projectData.canvasWidth - 20) {
+                                placePos.x = 50 + useW/2;
+                                placePos.y += useH + spacing;
+                            }
+                            newBounds = juce::Rectangle<int>(placePos.x - useW/2, placePos.y - useH/2, useW, useH);
+                            break;
+                        }
+                    }
+                    attempts++;
+                }
+            } else {
+                placePos = visibleArea.getCentre();
+                
+                auto newBounds = juce::Rectangle<int>(placePos.x - defaultW/2, placePos.y - defaultH/2, defaultW, defaultH);
+                bool collision = true;
+                int attempts = 0;
+                while (collision && attempts < 20) {
+                    collision = false;
+                    for (int i = 0; i < canvas.getNumControls(); ++i) {
+                        auto* ctrl = canvas.getControlAt(i);
+                        if (ctrl && ctrl->getBounds().intersects(newBounds)) {
+                            collision = true;
+                            placePos.x += defaultW + spacing;
+                            if (placePos.x + defaultW/2 > projectData.canvasWidth - 20) {
+                                placePos.x = 50 + defaultW/2;
+                                placePos.y += defaultH + spacing;
+                            }
+                            newBounds = juce::Rectangle<int>(placePos.x - defaultW/2, placePos.y - defaultH/2, defaultW, defaultH);
+                            break;
+                        }
+                    }
+                    attempts++;
+                }
             }
-        }
+        }  // end of else block for click position check
         
         canvas.addControl(type, placePos);
-        placingControl = false;
         
         // ALWAYS apply current palette colors to new controls
         if (auto* ctrl = canvas.getSelectedControl()) {
