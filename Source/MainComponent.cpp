@@ -3,6 +3,9 @@
 MainComponent::MainComponent()
     : canvas(projectData) {
     setSize(1400, 900);
+
+    // Initialize preset manager
+    presetManager = std::make_unique<PresetManager>(projectData.pluginName);
     
     // Setup toolbox
     toolbox.onControlSelected = [this](ControlType type) {
@@ -96,30 +99,33 @@ MainComponent::MainComponent()
                 }
             }
         }  // end of else block for click position check
-        
+
+        // Record snapshot BEFORE adding/modifying anything
+        recordSnapshot();
+
         canvas.addControl(type, placePos);
-        
+
         // ALWAYS apply current palette colors to new controls
         if (auto* ctrl = canvas.getSelectedControl()) {
             auto& data = ctrl->getData();
-            
+
             // Always use current palette - this is the global color scheme
             data.knobOuterColour = palettePrimary;
             data.knobInnerColour = paletteSecondary;
             data.knobIndicatorColour = paletteAccent;
-            
+
             // For buttons, also set ON colors (brighter version)
             if (type == ControlType::ToggleButton || type == ControlType::TextButton) {
                 data.onOuterColour = paletteAccent;
                 data.onInnerColour = paletteSecondary.brighter(0.3f);
                 data.onIndicatorColour = paletteAccent.brighter(0.5f);
             }
-            
+
             // Copy size and style from last control of same type (if exists)
             if (lastOfType) {
                 int lastW = lastOfType->getData().bounds.getWidth();
                 int lastH = lastOfType->getData().bounds.getHeight();
-                
+
                 // Find the FIRST (leftmost) control of this type in the same row to get the Y position
                 int rowY = lastOfType->getBounds().getY();
                 int tolerance = 25;
@@ -133,14 +139,14 @@ MainComponent::MainComponent()
                         }
                     }
                 }
-                
+
                 // Update both size AND position (aligned with first control in row)
                 int newX = lastOfType->getBounds().getRight() + spacing;
                 int newY = rowY;  // Snap to first control's Y position
-                
+
                 data.bounds = juce::Rectangle<int>(newX, newY, lastW, lastH);
                 ctrl->setBounds(newX, newY, lastW, lastH);
-                
+
                 // Copy style settings
                 data.thumbStyle = lastOfType->getData().thumbStyle;
                 data.buttonShape = lastOfType->getData().buttonShape;
@@ -153,8 +159,9 @@ MainComponent::MainComponent()
     toolbox.onLoadKnobFolder = [this]() { loadKnobFolder(); };
     toolbox.onZoomChanged = [this](int zoom) { setZoom(zoom); };
     toolbox.onSaveProject = [this]() { saveProject(); };
+    toolbox.onLoadProject = [this]() { loadProject(); };
     toolbox.onUndo = [this]() { undo(); };
-    toolbox.onRedo = [this]() { redo(); };
+    toolbox.onRedo = [this]() { /* redo removed */ };
     toolbox.onDesignPresetMenu = [this]() {
         canvas.addControl(ControlType::PresetMenu, canvasViewport.getViewArea().getCentre());
         // Apply current palette colors to preset menu
@@ -163,7 +170,11 @@ MainComponent::MainComponent()
             data.knobOuterColour = palettePrimary;
             data.knobInnerColour = paletteSecondary;
             data.knobIndicatorColour = paletteAccent;
+            data.labelText = presetManager->getCurrentPresetName();  // Set initial preset name
             ctrl->repaint();
+
+            // Setup preset callbacks
+            setupPresetCallbacks(ctrl);
         }
     };
     toolbox.onApplyTemplate = [this](const juce::String& name) { applyTemplate(name); };
@@ -214,24 +225,40 @@ MainComponent::MainComponent()
         // Also update the toolbox palette
         toolbox.updateSelectedPalette(outer, inner, indicator);
     };
+    propertyPanel.onControlChanged = [this](DraggableControl* ctrl, const juce::String& changeType) {
+        // Do nothing - undo handled by snapshots now
+    };
     toolbox.onExportToPlugin = [this]() { exportToPlugin(); };
+    toolbox.onSendToWorkbench = [this]() { sendToWorkbench(); };
     addAndMakeVisible(propertyPanel);
     
     // Connect canvas selection to property panel - also apply current palette if control clicked
     canvas.onControlSelected = [this](DraggableControl* ctrl) {
         if (ctrl) {
+            // Record snapshot BEFORE changing color of existing control
+            recordSnapshot();
+
             // Apply current palette colors to the selected control
             auto& data = ctrl->getData();
             data.knobOuterColour = palettePrimary;
             data.knobInnerColour = paletteSecondary;
             data.knobIndicatorColour = paletteAccent;
-            
+
             if (data.type == ControlType::ToggleButton || data.type == ControlType::TextButton) {
                 data.onOuterColour = paletteAccent;
                 data.onInnerColour = paletteSecondary.brighter(0.3f);
                 data.onIndicatorColour = paletteAccent.brighter(0.5f);
             }
             ctrl->repaint();
+
+            // Sync to projectData
+            ControlData dataCopy = data;
+            for (auto& projCtrl : projectData.controls) {
+                if (projCtrl.id == dataCopy.id) {
+                    projCtrl = dataCopy;
+                    break;
+                }
+            }
         }
         propertyPanel.setSelectedControl(ctrl);
     };
@@ -268,6 +295,12 @@ MainComponent::MainComponent()
     
     // Auto-load knobs from standard locations
     autoLoadKnobs();
+    
+    // Load saved knob collection
+    toolbox.loadKnobCollectionFromFile();
+    
+    // Load saved knob styles (custom color knobs)
+    toolbox.loadSavedKnobStyles();
     
     // Auto-load random background from suno covers folder
     autoLoadRandomBackground();
@@ -342,6 +375,11 @@ void MainComponent::setZoom(int zoomPercent) {
 }
 
 void MainComponent::saveProject() {
+    // Sync control data from canvas components back to projectData
+    DBG("saveProject: Before sync, projectData has " + juce::String((int)projectData.controls.size()) + " controls");
+    canvas.syncControlDataToProject();
+    DBG("saveProject: After sync, projectData has " + juce::String((int)projectData.controls.size()) + " controls");
+    
     auto chooser = std::make_shared<juce::FileChooser>(
         "Save Project",
         juce::File::getSpecialLocation(juce::File::userDesktopDirectory),
@@ -363,21 +401,28 @@ void MainComponent::saveProject() {
 }
 
 void MainComponent::loadProject() {
+    DBG("loadProject() called");
+    
     auto chooser = std::make_shared<juce::FileChooser>(
         "Load Project",
         juce::File::getSpecialLocation(juce::File::userDesktopDirectory),
         "*.vstdesign");
     
-    chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-        [this, chooser](const juce::FileChooser& fc) {
-            auto file = fc.getResult();
-            if (file.existsAsFile()) {
-                if (projectData.loadFromFile(file)) {
-                    canvas.refreshFromProject();
-                    propertyPanel.setProjectData(&projectData);
-                }
+    auto flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    
+    chooser->launchAsync(flags, [this, chooser](const juce::FileChooser& fc) {
+        auto file = fc.getResult();
+        DBG("File chooser returned: " + file.getFullPathName());
+        if (file.existsAsFile()) {
+            if (projectData.loadFromFile(file)) {
+                canvas.refreshFromProject();
+                propertyPanel.setProjectData(&projectData);
+                DBG("Project loaded successfully");
+            } else {
+                DBG("Failed to load project");
             }
-        });
+        }
+    });
 }
 
 void MainComponent::exportCode() {
@@ -630,53 +675,84 @@ void MainComponent::applyTemplate(const juce::String& templateName) {
     }
 }
 
+// Simple snapshot-based undo - just save the entire control list
+void MainComponent::recordSnapshot() {
+    // Sync current state from canvas to projectData first
+    canvas.syncControlDataToProject();
+
+    // Make a complete copy of all controls
+    undoStack.push_back(projectData.controls);
+
+    // Keep max 20 undo levels
+    if (undoStack.size() > 20) {
+        undoStack.erase(undoStack.begin());
+    }
+}
+
 void MainComponent::undo() {
-    // Remove the last control and save it for redo
-    if (projectData.controls.empty()) return;
-    
-    // Remove from canvas and get the actual data with colors
-    ControlData dataWithColors = canvas.removeLastControlAndGetData();
-    
-    // Save to redo stack (with real colors from the component)
-    redoStack.push_back(dataWithColors);
-    
-    // Remove from project data
-    projectData.controls.pop_back();
-    
+    if (undoStack.empty()) return;
+
+    // Restore previous snapshot
+    projectData.controls = undoStack.back();
+    undoStack.pop_back();
+
+    // Refresh canvas from restored data
+    canvas.refreshFromProject();
+    canvas.repaint();
     propertyPanel.setSelectedControl(nullptr);
 }
 
-void MainComponent::redo() {
-    // Restore the last undone control with all its colors
-    if (redoStack.empty()) return;
-    
-    // Get the control from redo stack
-    ControlData data = redoStack.back();
-    redoStack.pop_back();
-    
-    // Add it back to data and canvas (preserves colors)
-    projectData.controls.push_back(data);
-    canvas.addControlFromData(data);
-}
-
 void MainComponent::exportToPlugin() {
-    // Export UI to ChaoticReverb plugin project
-    juce::File pluginDir("/Users/jade/CascadeProjects/ChaoticReverb");
-    if (!pluginDir.isDirectory()) {
-        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
-            "Export", "ChaoticReverb project not found. Create it first.");
-        return;
-    }
-    
-    // Generate PluginEditor code from current canvas
-    CodeExporter exporter;
-    juce::String code = exporter.generatePluginEditorCode(projectData);
-    
-    juce::File editorFile = pluginDir.getChildFile("Source/PluginEditor.cpp");
-    editorFile.replaceWithText(code);
-    
-    juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::InfoIcon,
-        "Export Complete", "UI exported to ChaoticReverb/Source/PluginEditor.cpp");
+    canvas.syncControlDataToProject();
+
+    auto* dialog = new juce::AlertWindow(
+        "AI Plugin Generator",
+        "Describe your plugin concept:",
+        juce::MessageBoxIconType::NoIcon);
+
+    dialog->addTextEditor("concept",
+        "warm tape saturation with drive and tone",
+        "What kind of plugin?");
+    dialog->addTextEditor("apikey",
+        CodeExporter::loadApiKey(),
+        "Anthropic API Key (console.anthropic.com):");
+    dialog->addButton("Generate Plugin", 1);
+    dialog->addButton("Cancel", 0);
+
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create(
+        [this, dialog](int result) {
+            juce::String concept = dialog->getTextEditorContents("concept");
+            juce::String apiKey  = dialog->getTextEditorContents("apikey");
+            delete dialog;
+            if (result == 0 || concept.isEmpty() || apiKey.isEmpty()) return;
+            CodeExporter::saveApiKey(apiKey);
+
+            auto chooser = std::make_shared<juce::FileChooser>(
+                "Export Plugin To Folder",
+                juce::File::getSpecialLocation(juce::File::userDesktopDirectory));
+
+            chooser->launchAsync(
+                juce::FileBrowserComponent::openMode |
+                juce::FileBrowserComponent::canSelectDirectories,
+                [this, chooser, concept, apiKey](const juce::FileChooser& fc) {
+                    auto folder = fc.getResult();
+                    if (!folder.isDirectory()) return;
+                    statusLabel.setText("Calling Claude API...", juce::dontSendNotification);
+                    juce::String errorOut;
+                    bool ok = CodeExporter::exportWithAI(projectData, concept, apiKey, folder, errorOut);
+                    if (ok) {
+                        statusLabel.setText("Plugin exported!", juce::dontSendNotification);
+                        juce::AlertWindow::showMessageBoxAsync(
+                            juce::MessageBoxIconType::InfoIcon,
+                            "Plugin Generated!",
+                            "Export complete!\n\nTo build:\nbash build.sh");
+                    } else {
+                        juce::AlertWindow::showMessageBoxAsync(
+                            juce::MessageBoxIconType::WarningIcon,
+                            "Export Failed", errorOut);
+                    }
+                });
+        }), true);
 }
 
 void MainComponent::buildAndTest() {
@@ -694,4 +770,110 @@ void MainComponent::buildAndTest() {
             "Create build-and-test.sh in ChaoticReverb folder first.\n"
             "Or run: cd /Users/jade/CascadeProjects/ChaoticReverb/build && cmake --build . && open *.app");
     }
+}
+
+void MainComponent::sendToWorkbench() {
+    // Sync control data from canvas components back to projectData
+    canvas.syncControlDataToProject();
+
+    // Export project as JSON for DSP Workbench to load
+    juce::File workbenchDir("/Users/jade/CascadeProjects/DSPWorkbench");
+    juce::File projectFile = workbenchDir.getChildFile("current_project.json");
+
+    // Build JSON with all controls including colors and knob images
+    juce::String json = "{\n";
+    json << "  \"pluginName\": \"" << projectData.pluginName << "\",\n";
+    json << "  \"canvasWidth\": " << projectData.canvasWidth << ",\n";
+    json << "  \"canvasHeight\": " << projectData.canvasHeight << ",\n";
+    json << "  \"backgroundImagePath\": \"" << projectData.backgroundImagePath << "\",\n";
+    json << "  \"canvasBackgroundColour\": \"" << projectData.canvasBackgroundColour.toString() << "\",\n";
+    json << "  \"controls\": [\n";
+
+    for (int i = 0; i < (int)projectData.controls.size(); ++i) {
+        auto& ctrl = projectData.controls[i];
+        json << "    {\n";
+        json << "      \"id\": \"" << ctrl.id << "\",\n";
+        json << "      \"type\": " << (int)ctrl.type << ",\n";
+        json << "      \"label\": \"" << ctrl.labelText << "\",\n";
+        json << "      \"x\": " << ctrl.bounds.getX() << ",\n";
+        json << "      \"y\": " << ctrl.bounds.getY() << ",\n";
+        json << "      \"width\": " << ctrl.bounds.getWidth() << ",\n";
+        json << "      \"height\": " << ctrl.bounds.getHeight() << ",\n";
+        json << "      \"value\": 0.5,\n";
+        json << "      \"knobImagePath\": \"" << ctrl.knobImagePath << "\",\n";
+        json << "      \"knobOuterColour\": \"" << ctrl.knobOuterColour.toString() << "\",\n";
+        json << "      \"knobInnerColour\": \"" << ctrl.knobInnerColour.toString() << "\",\n";
+        json << "      \"knobIndicatorColour\": \"" << ctrl.knobIndicatorColour.toString() << "\",\n";
+        json << "      \"dspTarget\": \"\"\n";
+        json << "    }" << (i < (int)projectData.controls.size() - 1 ? "," : "") << "\n";
+    }
+
+    json << "  ]\n";
+    json << "}\n";
+
+    projectFile.replaceWithText(json);
+
+    // Launch DSP Workbench
+    juce::File workbenchApp = workbenchDir.getChildFile("build/DSPWorkbench_artefacts/Release/DSP Workbench.app");
+    if (workbenchApp.exists()) {
+        juce::Process::openDocument(workbenchApp.getFullPathName(), "");
+        statusLabel.setText("Sent to DSP Workbench - " + juce::String((int)projectData.controls.size()) + " controls", juce::dontSendNotification);
+    } else {
+        juce::AlertWindow::showMessageBoxAsync(juce::AlertWindow::WarningIcon,
+            "DSP Workbench Not Found",
+            "Build DSP Workbench first:\ncd /Users/jade/CascadeProjects/DSPWorkbench/build && cmake --build .");
+    }
+}
+
+void MainComponent::setupPresetCallbacks(DraggableControl* presetControl) {
+    if (!presetControl || !presetManager) return;
+
+    // Next preset (right arrow)
+    presetControl->onPresetNext = [this, presetControl]() {
+        presetManager->nextPreset();
+        presetControl->getData().labelText = presetManager->getCurrentPresetName();
+        presetControl->repaint();
+    };
+
+    // Previous preset (left arrow)
+    presetControl->onPresetPrevious = [this, presetControl]() {
+        presetManager->previousPreset();
+        presetControl->getData().labelText = presetManager->getCurrentPresetName();
+        presetControl->repaint();
+    };
+
+    // Toggle favorite (heart icon)
+    presetControl->onPresetToggleFavorite = [this, presetControl]() {
+        int currentIndex = presetManager->getCurrentPresetIndex();
+        presetManager->toggleFavorite(currentIndex);
+
+        // Update visual state - toggle the presetShowFavorites flag
+        presetControl->getData().presetShowFavorites = presetManager->isFavorite(currentIndex);
+        presetControl->repaint();
+    };
+
+    // Save preset (save icon)
+    presetControl->onPresetSave = [this]() {
+        auto* dialog = new juce::AlertWindow("Save Preset", "Enter preset name:", juce::MessageBoxIconType::NoIcon);
+        dialog->addTextEditor("name", "My Preset", "Preset Name:");
+        dialog->addButton("Save", 1);
+        dialog->addButton("Cancel", 0);
+
+        dialog->enterModalState(true, juce::ModalCallbackFunction::create([this, dialog](int result) {
+            if (result == 1) {
+                juce::String presetName = dialog->getTextEditorContents("name");
+
+                // For now, save empty parameter map (in real plugin, would save all parameter values)
+                std::map<juce::String, float> params;
+
+                if (presetManager->savePreset(presetName, params)) {
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::MessageBoxIconType::InfoIcon,
+                        "Preset Saved",
+                        "Preset '" + presetName + "' saved successfully!");
+                }
+            }
+            delete dialog;
+        }), true);
+    };
 }

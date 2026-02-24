@@ -34,11 +34,14 @@ public:
     std::function<void(const juce::String&, juce::Colour, juce::Colour, juce::Colour)> onSaveKnobToCollection;
     std::function<void(juce::Colour, juce::Colour, juce::Colour)> onCopyColorToNewControls;  // Copy colors to palette for new controls
     std::function<void(int)> onStyleChangedForRow;  // Apply style to all in row
+    std::function<void(DraggableControl*, const juce::String&)> onControlChanged;  // Record undo for any control change
     
 private:
     DraggableControl* selectedControl = nullptr;
     ProjectData* projectData = nullptr;
-    
+    ControlData previousState;  // State before any change (for undo tracking)
+    bool trackingChanges = false;
+
     juce::Label titleLabel;
     juce::Label noSelectionLabel;
     

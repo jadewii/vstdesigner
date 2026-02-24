@@ -33,6 +33,7 @@ public:
     void setGridSize(int size) { gridSize = size; }
     
     void refreshFromProject();
+    void syncControlDataToProject();  // Sync control data from components back to projectData
     ControlData removeLastControlAndGetData();  // Remove last control and return its data with colors
     void addControlFromData(const ControlData& data);  // Add control from existing data (for redo)
     void alignSelectedRow();  // Align all controls in same row as selected control

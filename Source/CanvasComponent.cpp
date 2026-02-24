@@ -148,8 +148,12 @@ void CanvasComponent::addControl(ControlType type, juce::Point<int> position) {
     };
     addAndMakeVisible(*ctrl);
     controlComponents.push_back(std::move(ctrl));
-    
-    selectControl(controlComponents.back().get());
+
+    // Select the control but DON'T trigger onControlSelected (which would record snapshot + apply colors)
+    if (selectedControl)
+        selectedControl->setSelected(false);
+    selectedControl = controlComponents.back().get();
+    selectedControl->setSelected(true);
 }
 
 void CanvasComponent::deleteSelectedControl() {
@@ -301,8 +305,14 @@ void CanvasComponent::alignSelectedRow() {
 
 void CanvasComponent::refreshFromProject() {
     controlComponents.clear();
-    
+
     for (auto& data : projectData.controls) {
+        // Ensure every control has a valid ID when loading
+        if (data.id.isEmpty()) {
+            data.id = projectData.generateControlId();
+            DBG("WARNING: Control loaded without ID, generated: " + data.id);
+        }
+
         auto ctrl = std::make_unique<DraggableControl>(data);
         ctrl->onSelected = [this](DraggableControl* c) { 
             selectControl(c); 
@@ -345,6 +355,17 @@ void CanvasComponent::refreshFromProject() {
     
     setSize(projectData.canvasWidth, projectData.canvasHeight);
     repaint();
+}
+
+void CanvasComponent::syncControlDataToProject() {
+    // Sync all control data from components back to projectData.controls
+    DBG("syncControlDataToProject: syncing " + juce::String((int)controlComponents.size()) + " controls");
+    projectData.controls.clear();
+    for (auto& ctrl : controlComponents) {
+        auto& data = ctrl->getData();
+        DBG("  Control " + data.id + " at (" + juce::String(data.bounds.getX()) + ", " + juce::String(data.bounds.getY()) + ")");
+        projectData.controls.push_back(data);
+    }
 }
 
 ControlData CanvasComponent::removeLastControlAndGetData() {

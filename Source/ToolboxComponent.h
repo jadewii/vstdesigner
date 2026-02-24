@@ -27,6 +27,7 @@ public:
     std::function<void()> onRedo;
     std::function<void(juce::Colour, juce::Colour, juce::Colour)> onPaletteSelected;
     std::function<void()> onExportToPlugin;  // Export UI to plugin project
+    std::function<void()> onSendToWorkbench;  // Send project to DSP Workbench
     
 private:
     juce::Label titleLabel;
@@ -34,7 +35,7 @@ private:
     juce::TextButton toggleBtn, textBtn, labelBtn;
     juce::TextButton loadBgBtn, loadKnobFolderBtn;
     juce::TextButton undoBtn, redoBtn;
-    juce::TextButton saveBtn, loadBtn, exportBtn, exportToPluginBtn;
+    juce::TextButton saveBtn, loadBtn, exportBtn, exportToPluginBtn, sendToWorkbenchBtn;
     juce::TextButton presetMenuBtn;
     
     // Row preset buttons

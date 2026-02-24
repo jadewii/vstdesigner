@@ -25,6 +25,10 @@ public:
     
     std::function<void(DraggableControl*)> onSelected;
     std::function<void(DraggableControl*)> onMoved;
+    std::function<void()> onPresetNext;       // Right arrow clicked
+    std::function<void()> onPresetPrevious;   // Left arrow clicked
+    std::function<void()> onPresetToggleFavorite;  // Heart clicked
+    std::function<void()> onPresetSave;       // Save icon clicked
     
 private:
     ControlData controlData;  // Store by value, not reference

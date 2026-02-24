@@ -5,6 +5,7 @@
 #include "ToolboxComponent.h"
 #include "PropertiesPanel.h"
 #include "CodeExporter.h"
+#include "PresetManager.h"
 
 class MainComponent : public juce::Component,
                       public juce::KeyListener {
@@ -37,10 +38,11 @@ private:
     juce::Colour paletteSecondary = juce::Colour(0xff2a2a3a);  // Inner/face
     juce::Colour paletteAccent = juce::Colour(0xff7ac0a0);     // Indicator/highlight
     
-    // Undo/Redo - track removed controls for redo
-    std::vector<ControlData> redoStack;
+    // Simple undo system - just store complete snapshots of all controls
+    std::vector<std::vector<ControlData>> undoStack;
+
+    void recordSnapshot();
     void undo();
-    void redo();
     
     void loadBackgroundImage();
     void loadKnobFolder();
@@ -62,12 +64,19 @@ private:
     
     // Clipboard for copy/paste
     std::unique_ptr<ControlData> clipboard;
-    
+
+    // Preset management
+    std::unique_ptr<PresetManager> presetManager;
+    void setupPresetCallbacks(DraggableControl* presetControl);
+
     void onCanvasClicked(juce::Point<int> position);
     void copySelectedControl();
     void pasteControl();
     void exportToPlugin();
     void buildAndTest();
+    void sendToWorkbench();
+    
+    juce::Label statusLabel;
     
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

@@ -35,6 +35,10 @@ target_sources(VSTDesigner PRIVATE
     Source/ProjectData.h
     Source/CodeExporter.cpp
     Source/CodeExporter.h
+    Source/CodeExporterAPI.cpp
+    Source/CodeExporterAPI.h
+    Source/PresetManager.cpp
+    Source/PresetManager.h
 )
 
 juce_generate_juce_header(VSTDesigner)

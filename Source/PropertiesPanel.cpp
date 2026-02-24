@@ -81,17 +81,29 @@ PropertiesPanel::PropertiesPanel() {
     // Color display buttons (just show current colors, clicking opens unified picker)
     knobOuterBtn.setButtonText("Outer");
     knobOuterBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3a3a4a));
-    knobOuterBtn.onClick = [this]() { editingKnobColour = 1; showUnifiedColorPicker(); };
+    knobOuterBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
+        editingKnobColour = 1;
+        showUnifiedColorPicker();
+    };
     addAndMakeVisible(knobOuterBtn);
-    
+
     knobInnerBtn.setButtonText("Inner");
     knobInnerBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a2a3a));
-    knobInnerBtn.onClick = [this]() { editingKnobColour = 2; showUnifiedColorPicker(); };
+    knobInnerBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
+        editingKnobColour = 2;
+        showUnifiedColorPicker();
+    };
     addAndMakeVisible(knobInnerBtn);
-    
+
     knobIndicatorBtn.setButtonText("Line");
     knobIndicatorBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff7ac0a0));
-    knobIndicatorBtn.onClick = [this]() { editingKnobColour = 3; showUnifiedColorPicker(); };
+    knobIndicatorBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
+        editingKnobColour = 3;
+        showUnifiedColorPicker();
+    };
     addAndMakeVisible(knobIndicatorBtn);
     
     // ON state color buttons
@@ -99,17 +111,29 @@ PropertiesPanel::PropertiesPanel() {
     
     onOuterBtn.setButtonText("Outer");
     onOuterBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a5a4a));
-    onOuterBtn.onClick = [this]() { editingKnobColour = 4; showUnifiedColorPicker(); };
+    onOuterBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
+        editingKnobColour = 4;
+        showUnifiedColorPicker();
+    };
     addAndMakeVisible(onOuterBtn);
-    
+
     onInnerBtn.setButtonText("Inner");
     onInnerBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff3a4a3a));
-    onInnerBtn.onClick = [this]() { editingKnobColour = 5; showUnifiedColorPicker(); };
+    onInnerBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
+        editingKnobColour = 5;
+        showUnifiedColorPicker();
+    };
     addAndMakeVisible(onInnerBtn);
-    
+
     onIndicatorBtn.setButtonText("Line");
     onIndicatorBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff90e0b0));
-    onIndicatorBtn.onClick = [this]() { editingKnobColour = 6; showUnifiedColorPicker(); };
+    onIndicatorBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
+        editingKnobColour = 6;
+        showUnifiedColorPicker();
+    };
     addAndMakeVisible(onIndicatorBtn);
     
     // Preview ON toggle
@@ -128,6 +152,7 @@ PropertiesPanel::PropertiesPanel() {
     colorPickerBtn.setButtonText("Color Picker");
     colorPickerBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a4a5a));
     colorPickerBtn.onClick = [this]() {
+        if (onControlChanged && selectedControl) onControlChanged(selectedControl, "color");
         editingKnobColour = 3;  // Default to Line/indicator
         showUnifiedColorPicker();
     };
@@ -618,6 +643,12 @@ void PropertiesPanel::resized() {
 
 void PropertiesPanel::setSelectedControl(DraggableControl* ctrl) {
     selectedControl = ctrl;
+    if (selectedControl) {
+        previousState = selectedControl->getData();  // Save state for undo tracking
+        trackingChanges = true;
+    } else {
+        trackingChanges = false;
+    }
     updateFromControl();
     resized();
     repaint();
@@ -679,6 +710,8 @@ void PropertiesPanel::textEditorTextChanged(juce::TextEditor& ed) {
 }
 
 void PropertiesPanel::sliderValueChanged(juce::Slider* s) {
+    static bool sliderStarted = false;
+
     if (s == &canvasWSlider || s == &canvasHSlider) {
         if (projectData) {
             projectData->canvasWidth = (int)canvasWSlider.getValue();
@@ -689,13 +722,21 @@ void PropertiesPanel::sliderValueChanged(juce::Slider* s) {
     } else if (s == &fontSizeSlider) {
         // Only update font size, don't touch bounds
         if (selectedControl) {
+            if (!sliderStarted && onControlChanged) {
+                onControlChanged(selectedControl, "property");
+                sliderStarted = true;
+            }
             selectedControl->getData().fontSize = (float)fontSizeSlider.getValue();
             selectedControl->repaint();
             if (onPropertyChanged) onPropertyChanged();
         }
-    } else if (s == &xSlider || s == &ySlider || s == &wSlider || s == &hSlider) {
-        // Position/size sliders - update bounds
+    } else if (s == &xSlider || s == &ySlider) {
+        // Position sliders
         if (selectedControl) {
+            if (!sliderStarted && onControlChanged) {
+                onControlChanged(selectedControl, "position");
+                sliderStarted = true;
+            }
             auto& data = selectedControl->getData();
             data.bounds = juce::Rectangle<int>(
                 (int)xSlider.getValue(), (int)ySlider.getValue(),
@@ -704,6 +745,26 @@ void PropertiesPanel::sliderValueChanged(juce::Slider* s) {
             selectedControl->repaint();
             if (onPropertyChanged) onPropertyChanged();
         }
+    } else if (s == &wSlider || s == &hSlider) {
+        // Size sliders
+        if (selectedControl) {
+            if (!sliderStarted && onControlChanged) {
+                onControlChanged(selectedControl, "size");
+                sliderStarted = true;
+            }
+            auto& data = selectedControl->getData();
+            data.bounds = juce::Rectangle<int>(
+                (int)xSlider.getValue(), (int)ySlider.getValue(),
+                (int)wSlider.getValue(), (int)hSlider.getValue());
+            selectedControl->setBounds(data.bounds);
+            selectedControl->repaint();
+            if (onPropertyChanged) onPropertyChanged();
+        }
+    }
+
+    // Reset flag when slider is released
+    if (!s->isMouseButtonDown()) {
+        sliderStarted = false;
     }
 }
 
@@ -735,11 +796,19 @@ void PropertiesPanel::showColourPicker() {
 }
 
 void PropertiesPanel::changeListenerCallback(juce::ChangeBroadcaster* source) {
+    static bool isFirstChange = true;  // Track if this is first color change in a drag operation
+
     if (auto* cs = dynamic_cast<juce::ColourSelector*>(source)) {
         if (selectedControl) {
+            // Save state BEFORE first change for undo
+            if (isFirstChange && trackingChanges) {
+                previousState = selectedControl->getData();
+                isFirstChange = false;
+            }
+
             auto& data = selectedControl->getData();
             juce::Colour newColour = cs->getCurrentColour();
-            
+
             // Apply color based on which button was clicked
             if (editingKnobColour == 0) {
                 // Text color
@@ -765,10 +834,10 @@ void PropertiesPanel::changeListenerCallback(juce::ChangeBroadcaster* source) {
                 data.onIndicatorColour = newColour;
                 onIndicatorBtn.setColour(juce::TextButton::buttonColourId, newColour);
             }
-            
+
             selectedControl->repaint();
             if (onPropertyChanged) onPropertyChanged();
-            
+
             // Notify that palette colors changed
             if (onPaletteChanged) {
                 auto& data = selectedControl->getData();
@@ -942,7 +1011,7 @@ void PropertiesPanel::showUnifiedColorPicker() {
             if (panel.selectedControl) {
                 auto& data = panel.selectedControl->getData();
                 juce::Colour newColour = colorSelector.getCurrentColour();
-                
+
                 switch (currentTarget) {
                     case 1:
                         data.knobOuterColour = newColour;
@@ -957,14 +1026,30 @@ void PropertiesPanel::showUnifiedColorPicker() {
                         panel.knobIndicatorBtn.setColour(juce::TextButton::buttonColourId, newColour);
                         break;
                 }
-                
+
                 panel.selectedControl->repaint();
+
+                // Update projectData with the new colors
+                if (panel.projectData) {
+                    for (auto& ctrl : panel.projectData->controls) {
+                        if (ctrl.id == data.id) {
+                            ctrl = data;  // Copy all data back to projectData
+                            break;
+                        }
+                    }
+                }
+
                 if (panel.onPropertyChanged) panel.onPropertyChanged();
-                
+
                 if (panel.onPaletteChanged) {
                     panel.onPaletteChanged(data.knobOuterColour, data.knobInnerColour, data.knobIndicatorColour);
                 }
             }
+        }
+
+        ~UnifiedColorPicker() override {
+            // Reset firstChange flag when picker closes
+            // This allows next color change to be tracked
         }
     };
     

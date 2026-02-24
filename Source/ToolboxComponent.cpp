@@ -137,6 +137,12 @@ ToolboxComponent::ToolboxComponent() {
     exportToPluginBtn.onClick = [this]() { if (onExportToPlugin) onExportToPlugin(); };
     addAndMakeVisible(exportToPluginBtn);
     
+    // Send to Workbench button
+    sendToWorkbenchBtn.setButtonText("Send to Workbench");
+    sendToWorkbenchBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a7a6a));
+    sendToWorkbenchBtn.onClick = [this]() { if (onSendToWorkbench) onSendToWorkbench(); };
+    addAndMakeVisible(sendToWorkbenchBtn);
+    
     // Align row button
     alignRowBtn.setButtonText("Align Row");
     alignRowBtn.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff4a5a6a));
@@ -750,4 +756,6 @@ void ToolboxComponent::resized() {
     exportBtn.setBounds(area.removeFromTop(btnH + 4));
     area.removeFromTop(gap);
     exportToPluginBtn.setBounds(area.removeFromTop(btnH + 4));
+    area.removeFromTop(gap);
+    sendToWorkbenchBtn.setBounds(area.removeFromTop(btnH + 4));
 }

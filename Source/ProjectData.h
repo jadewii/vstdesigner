@@ -24,20 +24,20 @@ struct ControlData {
     juce::Colour backgroundColour = juce::Colours::transparentBlack;
     float fontSize = 12.0f;
     juce::String fontName = "Default";
-    
+
     // Knob colors (for built-in styles) - OFF state
     juce::Colour knobOuterColour = juce::Colour(0xff3a3a4a);
     juce::Colour knobInnerColour = juce::Colour(0xff2a2a3a);
     juce::Colour knobIndicatorColour = juce::Colour(0xff7ac0a0);
-    
+
     // Button ON state colors
     juce::Colour onOuterColour = juce::Colour(0xff4a5a4a);
     juce::Colour onInnerColour = juce::Colour(0xff3a4a3a);
     juce::Colour onIndicatorColour = juce::Colour(0xff90e0b0);
-    
+
     // Preview state for design mode
     bool previewOn = false;
-    
+
     // Style options
     int thumbStyle = 0;   // 0=circle, 1=square, 2=rectangle
     int buttonShape = 0;  // 0=circle, 1=square, 2=rectangle
@@ -45,6 +45,63 @@ struct ControlData {
     bool presetExpanded = false;  // For preset menu - show expanded view
     bool presetShowFavorites = true;  // Show favorites section
     bool presetShowRandom = true;  // Show random button
+
+    // Explicit copy constructor - ensures all juce::String members are deep copied
+    ControlData() = default;
+    ControlData(const ControlData& other)
+        : id(juce::String(other.id))
+        , type(other.type)
+        , bounds(other.bounds)
+        , parameterName(juce::String(other.parameterName))
+        , labelText(juce::String(other.labelText))
+        , knobImagePath(juce::String(other.knobImagePath))
+        , textColour(other.textColour)
+        , backgroundColour(other.backgroundColour)
+        , fontSize(other.fontSize)
+        , fontName(juce::String(other.fontName))
+        , knobOuterColour(other.knobOuterColour)
+        , knobInnerColour(other.knobInnerColour)
+        , knobIndicatorColour(other.knobIndicatorColour)
+        , onOuterColour(other.onOuterColour)
+        , onInnerColour(other.onInnerColour)
+        , onIndicatorColour(other.onIndicatorColour)
+        , previewOn(other.previewOn)
+        , thumbStyle(other.thumbStyle)
+        , buttonShape(other.buttonShape)
+        , trackStyle(other.trackStyle)
+        , presetExpanded(other.presetExpanded)
+        , presetShowFavorites(other.presetShowFavorites)
+        , presetShowRandom(other.presetShowRandom)
+    {}
+
+    ControlData& operator=(const ControlData& other) {
+        if (this != &other) {
+            id = juce::String(other.id);
+            type = other.type;
+            bounds = other.bounds;
+            parameterName = juce::String(other.parameterName);
+            labelText = juce::String(other.labelText);
+            knobImagePath = juce::String(other.knobImagePath);
+            textColour = other.textColour;
+            backgroundColour = other.backgroundColour;
+            fontSize = other.fontSize;
+            fontName = juce::String(other.fontName);
+            knobOuterColour = other.knobOuterColour;
+            knobInnerColour = other.knobInnerColour;
+            knobIndicatorColour = other.knobIndicatorColour;
+            onOuterColour = other.onOuterColour;
+            onInnerColour = other.onInnerColour;
+            onIndicatorColour = other.onIndicatorColour;
+            previewOn = other.previewOn;
+            thumbStyle = other.thumbStyle;
+            buttonShape = other.buttonShape;
+            trackStyle = other.trackStyle;
+            presetExpanded = other.presetExpanded;
+            presetShowFavorites = other.presetShowFavorites;
+            presetShowRandom = other.presetShowRandom;
+        }
+        return *this;
+    }
     
     juce::var toVar() const {
         juce::DynamicObject::Ptr obj = new juce::DynamicObject();
@@ -75,18 +132,23 @@ struct ControlData {
     static ControlData fromVar(const juce::var& v) {
         ControlData data;
         if (auto* obj = v.getDynamicObject()) {
-            data.id = obj->getProperty("id").toString();
+            // Safe string conversion - avoid null String from missing properties
+            auto safeString = [obj](const juce::Identifier& prop, const juce::String& defaultVal = "") {
+                return obj->hasProperty(prop) ? obj->getProperty(prop).toString() : defaultVal;
+            };
+
+            data.id = safeString("id");
             data.type = static_cast<ControlType>(static_cast<int>(obj->getProperty("type")));
             data.bounds = juce::Rectangle<int>(
                 obj->getProperty("x"), obj->getProperty("y"),
                 obj->getProperty("width"), obj->getProperty("height"));
-            data.parameterName = obj->getProperty("parameterName").toString();
-            data.labelText = obj->getProperty("labelText").toString();
-            data.knobImagePath = obj->getProperty("knobImagePath").toString();
-            data.textColour = juce::Colour::fromString(obj->getProperty("textColour").toString());
-            data.backgroundColour = juce::Colour::fromString(obj->getProperty("backgroundColour").toString());
+            data.parameterName = safeString("parameterName");
+            data.labelText = safeString("labelText");
+            data.knobImagePath = safeString("knobImagePath");
+            data.textColour = juce::Colour::fromString(safeString("textColour"));
+            data.backgroundColour = juce::Colour::fromString(safeString("backgroundColour"));
             data.fontSize = obj->getProperty("fontSize");
-            data.fontName = obj->getProperty("fontName").toString();
+            data.fontName = safeString("fontName", "Default");
             if (obj->hasProperty("knobOuterColour"))
                 data.knobOuterColour = juce::Colour::fromString(obj->getProperty("knobOuterColour").toString());
             if (obj->hasProperty("knobInnerColour"))

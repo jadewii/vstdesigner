@@ -3,6 +3,15 @@
 DraggableControl::DraggableControl(const ControlData& data)
     : controlData(data) {
     setBounds(controlData.bounds);
+    
+    // Load knob image if path is set
+    if (!controlData.knobImagePath.isEmpty() && 
+        !controlData.knobImagePath.startsWith("__")) {
+        juce::File imgFile(controlData.knobImagePath);
+        if (imgFile.existsAsFile()) {
+            knobImage = juce::ImageFileFormat::loadFrom(imgFile);
+        }
+    }
 }
 
 void DraggableControl::paint(juce::Graphics& g) {
@@ -368,28 +377,30 @@ void DraggableControl::drawPresetMenu(juce::Graphics& g, juce::Rectangle<float> 
         rightArrow.addTriangle(rightArrowX, arrowY, rightArrowX - arrowSize, arrowY - arrowSize * 0.7f, rightArrowX - arrowSize, arrowY + arrowSize * 0.7f);
         g.fillPath(rightArrow);
         
-        // Heart icon (favorite toggle) - proper heart shape
+        // Heart icon (favorite toggle) - bigger, rounder heart
         float heartX = bounds.getX() + 38;
         float heartY = arrowY;
-        float hs = bounds.getHeight() * 0.4f;  // heart size
-        
+        float hs = bounds.getHeight() * 0.5f;  // bigger heart size
+
         juce::Path heart;
-        // Draw a proper heart using bezier curves
-        heart.startNewSubPath(heartX, heartY + hs * 0.3f);
-        heart.cubicTo(heartX - hs * 0.5f, heartY - hs * 0.1f,
-                      heartX - hs * 0.5f, heartY - hs * 0.5f,
-                      heartX, heartY - hs * 0.2f);
-        heart.cubicTo(heartX + hs * 0.5f, heartY - hs * 0.5f,
-                      heartX + hs * 0.5f, heartY - hs * 0.1f,
-                      heartX, heartY + hs * 0.3f);
-        
+        // Rounder heart shape
+        heart.startNewSubPath(heartX, heartY + hs * 0.4f);
+        heart.cubicTo(heartX - hs * 0.6f, heartY,
+                      heartX - hs * 0.6f, heartY - hs * 0.4f,
+                      heartX, heartY - hs * 0.15f);
+        heart.cubicTo(heartX + hs * 0.6f, heartY - hs * 0.4f,
+                      heartX + hs * 0.6f, heartY,
+                      heartX, heartY + hs * 0.4f);
+        heart.closeSubPath();
+
         // Fill if favorite is on (presetShowFavorites used as toggle state)
         if (controlData.presetShowFavorites) {
-            g.setColour(juce::Colour(0xffff6b6b));  // Red heart when favorited
+            g.setColour(juce::Colour(0xffff6b6b));  // Pink/red heart when favorited
             g.fillPath(heart);
+        } else {
+            g.setColour(accent);
+            g.strokePath(heart, juce::PathStrokeType(2.0f));
         }
-        g.setColour(accent);
-        g.strokePath(heart, juce::PathStrokeType(1.5f));
         
         // Save icon (floppy disk style) - right side before arrow
         float saveX = bounds.getRight() - 38;
@@ -420,37 +431,77 @@ void DraggableControl::resized() {
 }
 
 void DraggableControl::mouseDown(const juce::MouseEvent& e) {
-    // Check if clicking on resize edge (for preset menu)
-    if (controlData.type == ControlType::PresetMenu && selected) {
-        int edgeZone = 8;
-        auto pos = e.getPosition();
-        bool onRight = pos.x > getWidth() - edgeZone;
-        bool onBottom = pos.y > getHeight() - edgeZone;
-        
-        if (onRight && onBottom) {
-            resizing = true;
-            resizeEdge = ResizeEdge::BottomRight;
-            resizeStart = e.getPosition();
-            originalBounds = getBounds();
-            return;
-        } else if (onRight) {
-            resizing = true;
-            resizeEdge = ResizeEdge::Right;
-            resizeStart = e.getPosition();
-            originalBounds = getBounds();
-            return;
-        } else if (onBottom) {
-            resizing = true;
-            resizeEdge = ResizeEdge::Bottom;
-            resizeStart = e.getPosition();
-            originalBounds = getBounds();
-            return;
+    auto pos = e.getPosition();
+
+    // Check for preset menu interactive elements FIRST (before resize/drag)
+    if (controlData.type == ControlType::PresetMenu) {
+        auto bounds = getLocalBounds().toFloat().reduced(4);
+        float arrowSize = bounds.getHeight() * 0.25f;
+        float arrowY = bounds.getCentreY();
+
+        // Left arrow click zone (previous preset)
+        float leftArrowX = bounds.getX() + 14;
+        juce::Rectangle<float> leftArrowZone(leftArrowX - 10, arrowY - 10, 20, 20);
+        if (leftArrowZone.contains(pos.toFloat())) {
+            if (onPresetPrevious) onPresetPrevious();
+            return;  // Don't drag
+        }
+
+        // Right arrow click zone (next preset)
+        float rightArrowX = bounds.getRight() - 14;
+        juce::Rectangle<float> rightArrowZone(rightArrowX - 10, arrowY - 10, 20, 20);
+        if (rightArrowZone.contains(pos.toFloat())) {
+            if (onPresetNext) onPresetNext();
+            return;  // Don't drag
+        }
+
+        // Heart icon click zone (toggle favorite)
+        float heartX = bounds.getX() + 38;
+        juce::Rectangle<float> heartZone(heartX - 10, arrowY - 10, 20, 20);
+        if (heartZone.contains(pos.toFloat())) {
+            if (onPresetToggleFavorite) onPresetToggleFavorite();
+            return;  // Don't drag
+        }
+
+        // Save icon click zone
+        float saveX = bounds.getRight() - 38;
+        juce::Rectangle<float> saveZone(saveX - 10, arrowY - 10, 20, 20);
+        if (saveZone.contains(pos.toFloat())) {
+            if (onPresetSave) onPresetSave();
+            return;  // Don't drag
+        }
+
+        // Check if clicking on resize edge (for preset menu)
+        if (selected) {
+            int edgeZone = 8;
+            bool onRight = pos.x > getWidth() - edgeZone;
+            bool onBottom = pos.y > getHeight() - edgeZone;
+
+            if (onRight && onBottom) {
+                resizing = true;
+                resizeEdge = ResizeEdge::BottomRight;
+                resizeStart = e.getPosition();
+                originalBounds = getBounds();
+                return;
+            } else if (onRight) {
+                resizing = true;
+                resizeEdge = ResizeEdge::Right;
+                resizeStart = e.getPosition();
+                originalBounds = getBounds();
+                return;
+            } else if (onBottom) {
+                resizing = true;
+                resizeEdge = ResizeEdge::Bottom;
+                resizeStart = e.getPosition();
+                originalBounds = getBounds();
+                return;
+            }
         }
     }
-    
+
     dragging = true;
     dragOffset = e.getPosition();
-    
+
     if (onSelected)
         onSelected(this);
 }

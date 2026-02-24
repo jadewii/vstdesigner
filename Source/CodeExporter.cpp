@@ -23,7 +23,7 @@ juce::String CodeExporter::getSliderStyleName(ControlType type) {
 
 juce::String CodeExporter::generatePluginEditorH(const ProjectData& project) {
     juce::String code;
-    
+
     code << "#pragma once\n";
     code << "#include \"PluginProcessor.h\"\n\n";
     code << "class " << project.pluginName << "AudioProcessorEditor : public juce::AudioProcessorEditor {\n";
@@ -34,55 +34,78 @@ juce::String CodeExporter::generatePluginEditorH(const ProjectData& project) {
     code << "  void resized() override;\n\n";
     code << "private:\n";
     code << "  " << project.pluginName << "AudioProcessor& processorRef;\n\n";
-    
+
+    // Track declared members to prevent duplicates
+    juce::StringArray declaredMembers;
+
     // Declare controls
     for (const auto& ctrl : project.controls) {
+        // Skip if already declared
+        if (declaredMembers.contains(ctrl.id)) continue;
+
         juce::String typeName = getControlTypeName(ctrl.type);
         code << "  juce::" << typeName << " " << ctrl.id << ";\n";
-        
+        declaredMembers.add(ctrl.id);
+
         // Add label for sliders/knobs
-        if (ctrl.type == ControlType::Knob || 
+        if (ctrl.type == ControlType::Knob ||
             ctrl.type == ControlType::HorizontalSlider ||
             ctrl.type == ControlType::VerticalSlider) {
-            code << "  juce::Label " << ctrl.id << "Label;\n";
+            juce::String labelId = ctrl.id + "Label";
+            if (!declaredMembers.contains(labelId)) {
+                code << "  juce::Label " << labelId << ";\n";
+                declaredMembers.add(labelId);
+            }
         }
     }
-    
+
     code << "\n  // Parameter attachments\n";
     code << "  using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;\n";
     code << "  using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;\n";
-    
+
+    declaredMembers.clear();
     for (const auto& ctrl : project.controls) {
-        if (ctrl.type == ControlType::Knob || 
+        juce::String attId = ctrl.id + "Att";
+        if (declaredMembers.contains(attId)) continue;
+
+        if (ctrl.type == ControlType::Knob ||
             ctrl.type == ControlType::HorizontalSlider ||
             ctrl.type == ControlType::VerticalSlider) {
-            code << "  std::unique_ptr<SliderAttachment> " << ctrl.id << "Att;\n";
+            code << "  std::unique_ptr<SliderAttachment> " << attId << ";\n";
+            declaredMembers.add(attId);
         } else if (ctrl.type == ControlType::ToggleButton) {
-            code << "  std::unique_ptr<ButtonAttachment> " << ctrl.id << "Att;\n";
+            code << "  std::unique_ptr<ButtonAttachment> " << attId << ";\n";
+            declaredMembers.add(attId);
         }
     }
-    
+
     code << "\n  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(" << project.pluginName << "AudioProcessorEditor)\n";
     code << "};\n";
-    
+
     return code;
 }
 
 juce::String CodeExporter::generatePluginEditorCpp(const ProjectData& project) {
     juce::String code;
-    
+
     code << "#include \"PluginEditor.h\"\n";
     code << "#include \"BinaryData.h\"\n\n";
-    
+
     // Constructor
-    code << project.pluginName << "AudioProcessorEditor::" << project.pluginName << "AudioProcessorEditor(" 
+    code << project.pluginName << "AudioProcessorEditor::" << project.pluginName << "AudioProcessorEditor("
          << project.pluginName << "AudioProcessor& p)\n";
     code << "    : AudioProcessorEditor(&p), processorRef(p) {\n";
     code << "  setSize(" << project.canvasWidth << ", " << project.canvasHeight << ");\n\n";
-    
+
+    // Track initialized controls to prevent duplicates
+    juce::StringArray initializedControls;
+
     // Setup each control
     for (const auto& ctrl : project.controls) {
-        if (ctrl.type == ControlType::Knob || 
+        // Skip if already initialized
+        if (initializedControls.contains(ctrl.id)) continue;
+
+        if (ctrl.type == ControlType::Knob ||
             ctrl.type == ControlType::HorizontalSlider ||
             ctrl.type == ControlType::VerticalSlider) {
             code << "  // " << ctrl.labelText << "\n";
@@ -95,38 +118,42 @@ juce::String CodeExporter::generatePluginEditorCpp(const ProjectData& project) {
             code << "  addAndMakeVisible(" << ctrl.id << ");\n";
             code << "  " << ctrl.id << "Label.setText(\"" << ctrl.labelText << "\", juce::dontSendNotification);\n";
             code << "  " << ctrl.id << "Label.setFont(juce::Font(" << ctrl.fontSize << "f, juce::Font::bold));\n";
-            code << "  " << ctrl.id << "Label.setColour(juce::Label::textColourId, juce::Colour(" 
+            code << "  " << ctrl.id << "Label.setColour(juce::Label::textColourId, juce::Colour("
                  << ctrl.textColour.toString() << "));\n";
             code << "  " << ctrl.id << "Label.setJustificationType(juce::Justification::centred);\n";
             code << "  addAndMakeVisible(" << ctrl.id << "Label);\n";
-            code << "  " << ctrl.id << "Att = std::make_unique<SliderAttachment>(processorRef.getApvts(), \"" 
+            code << "  " << ctrl.id << "Att = std::make_unique<SliderAttachment>(processorRef.getApvts(), \""
                  << ctrl.parameterName << "\", " << ctrl.id << ");\n\n";
+            initializedControls.add(ctrl.id);
         } else if (ctrl.type == ControlType::ToggleButton) {
             code << "  // " << ctrl.labelText << "\n";
             code << "  " << ctrl.id << ".setButtonText(\"" << ctrl.labelText << "\");\n";
             code << "  addAndMakeVisible(" << ctrl.id << ");\n";
-            code << "  " << ctrl.id << "Att = std::make_unique<ButtonAttachment>(processorRef.getApvts(), \"" 
+            code << "  " << ctrl.id << "Att = std::make_unique<ButtonAttachment>(processorRef.getApvts(), \""
                  << ctrl.parameterName << "\", " << ctrl.id << ");\n\n";
+            initializedControls.add(ctrl.id);
         } else if (ctrl.type == ControlType::TextButton) {
             code << "  // " << ctrl.labelText << "\n";
             code << "  " << ctrl.id << ".setButtonText(\"" << ctrl.labelText << "\");\n";
             code << "  addAndMakeVisible(" << ctrl.id << ");\n\n";
+            initializedControls.add(ctrl.id);
         } else if (ctrl.type == ControlType::Label) {
             code << "  // " << ctrl.labelText << "\n";
             code << "  " << ctrl.id << ".setText(\"" << ctrl.labelText << "\", juce::dontSendNotification);\n";
             code << "  " << ctrl.id << ".setFont(juce::Font(" << ctrl.fontSize << "f, juce::Font::bold));\n";
-            code << "  " << ctrl.id << ".setColour(juce::Label::textColourId, juce::Colour(" 
+            code << "  " << ctrl.id << ".setColour(juce::Label::textColourId, juce::Colour("
                  << ctrl.textColour.toString() << "));\n";
             code << "  " << ctrl.id << ".setJustificationType(juce::Justification::centred);\n";
             code << "  addAndMakeVisible(" << ctrl.id << ");\n\n";
+            initializedControls.add(ctrl.id);
         }
     }
-    
+
     code << "}\n\n";
-    
+
     // Destructor
     code << project.pluginName << "AudioProcessorEditor::~" << project.pluginName << "AudioProcessorEditor() {}\n\n";
-    
+
     // Paint
     code << "void " << project.pluginName << "AudioProcessorEditor::paint(juce::Graphics& g) {\n";
     code << "  g.fillAll(juce::Colour(0xff1a1a2e));\n";
@@ -140,29 +167,34 @@ juce::String CodeExporter::generatePluginEditorCpp(const ProjectData& project) {
     code << "  }\n";
     code << "#endif\n";
     code << "}\n\n";
-    
+
     // Resized
     code << "void " << project.pluginName << "AudioProcessorEditor::resized() {\n";
-    
+
+    juce::StringArray positionedControls;
     for (const auto& ctrl : project.controls) {
-        code << "  " << ctrl.id << ".setBounds(" 
+        // Skip if already positioned
+        if (positionedControls.contains(ctrl.id)) continue;
+
+        code << "  " << ctrl.id << ".setBounds("
              << ctrl.bounds.getX() << ", " << ctrl.bounds.getY() << ", "
              << ctrl.bounds.getWidth() << ", " << ctrl.bounds.getHeight() << ");\n";
-        
+
         // Label positioning for knobs/sliders
         if (ctrl.type == ControlType::Knob) {
-            code << "  " << ctrl.id << "Label.setBounds(" 
+            code << "  " << ctrl.id << "Label.setBounds("
                  << ctrl.bounds.getX() << ", " << (ctrl.bounds.getBottom() - 20) << ", "
                  << ctrl.bounds.getWidth() << ", 20);\n";
         } else if (ctrl.type == ControlType::HorizontalSlider || ctrl.type == ControlType::VerticalSlider) {
-            code << "  " << ctrl.id << "Label.setBounds(" 
+            code << "  " << ctrl.id << "Label.setBounds("
                  << ctrl.bounds.getX() << ", " << (ctrl.bounds.getY() - 18) << ", "
                  << ctrl.bounds.getWidth() << ", 18);\n";
         }
+        positionedControls.add(ctrl.id);
     }
-    
+
     code << "}\n";
-    
+
     return code;
 }
 
@@ -184,7 +216,7 @@ juce::String CodeExporter::colourToHex(juce::Colour c) {
     return "0x" + c.toString();
 }
 
-juce::String CodeExporter::generatePluginProcessorH(const ProjectData& project) {
+juce::String CodeExporter::generatePluginProcessorH(const ProjectData& project, const AIDSPPlan&) {
     juce::String code;
     juce::String name = project.pluginName.isEmpty() ? "MyPlugin" : project.pluginName;
     
@@ -220,7 +252,7 @@ juce::String CodeExporter::generatePluginProcessorH(const ProjectData& project) 
     return code;
 }
 
-juce::String CodeExporter::generatePluginProcessorCpp(const ProjectData& project) {
+juce::String CodeExporter::generatePluginProcessorCpp(const ProjectData& project, const AIDSPPlan&) {
     juce::String code;
     juce::String name = project.pluginName.isEmpty() ? "MyPlugin" : project.pluginName;
     
@@ -335,7 +367,8 @@ juce::String CodeExporter::generateCMakeLists(const ProjectData& project) {
     code << "    PRODUCT_NAME \"" << name << "\")\n\n";
     code << "target_sources(" << name << " PRIVATE\n";
     code << "    Source/PluginProcessor.cpp\n";
-    code << "    Source/PluginEditor.cpp)\n\n";
+    code << "    Source/PluginEditor.cpp\n";
+    code << "    Source/PresetManager.cpp)\n\n";
     code << "target_compile_definitions(" << name << " PUBLIC\n";
     code << "    JUCE_WEB_BROWSER=0\n";
     code << "    JUCE_USE_CURL=0\n";
@@ -425,6 +458,16 @@ bool CodeExporter::exportFullProject(const ProjectData& project, const juce::Fil
     success &= sourceFolder.getChildFile("PluginEditor.h").replaceWithText(generatePluginEditorH(project));
     success &= sourceFolder.getChildFile("PluginEditor.cpp").replaceWithText(generatePluginEditorCpp(project));
     success &= sourceFolder.getChildFile("CustomLookAndFeel.h").replaceWithText(generateCustomLookAndFeel(project));
+
+    // Copy PresetManager files directly from VST Designer source
+    juce::File vstDesignerSource("/Users/jade/CascadeProjects/VSTDesigner/Source");
+    juce::File presetManagerH = vstDesignerSource.getChildFile("PresetManager.h");
+    juce::File presetManagerCpp = vstDesignerSource.getChildFile("PresetManager.cpp");
+
+    if (presetManagerH.existsAsFile() && presetManagerCpp.existsAsFile()) {
+        success &= presetManagerH.copyFileTo(sourceFolder.getChildFile("PresetManager.h"));
+        success &= presetManagerCpp.copyFileTo(sourceFolder.getChildFile("PresetManager.cpp"));
+    }
     
     // Generate CMakeLists.txt
     success &= projectFolder.getChildFile("CMakeLists.txt").replaceWithText(generateCMakeLists(project));
@@ -465,10 +508,18 @@ bool CodeExporter::exportFullProject(const ProjectData& project, const juce::Fil
     readme << "   cmake ..\n";
     readme << "   cmake --build . --config Release\n";
     readme << "   ```\n\n";
+    readme << "## Features\n\n";
+    readme << "- **Preset System**: Save, load, and favorite presets\n";
+    readme << "  - Presets stored in: `~/Library/Application Support/VSTDesigner/Presets/" << name << "/`\n";
+    readme << "  - Built-in presets: Init, Clean, Warm\n";
+    readme << "  - Click arrows to cycle through presets\n";
+    readme << "  - Click heart to favorite/unfavorite\n";
+    readme << "  - Click save icon to save current state\n\n";
+
     readme << "## Parameters\n\n";
-    
+
     for (const auto& ctrl : project.controls) {
-        if (ctrl.type == ControlType::Knob || 
+        if (ctrl.type == ControlType::Knob ||
             ctrl.type == ControlType::HorizontalSlider ||
             ctrl.type == ControlType::VerticalSlider ||
             ctrl.type == ControlType::ToggleButton) {
