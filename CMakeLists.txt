@@ -13,7 +13,7 @@ add_subdirectory(${JUCE_PATH} ${CMAKE_BINARY_DIR}/JUCE)
 
 # Add the standalone application
 juce_add_gui_app(VSTDesigner
-    PRODUCT_NAME "VST Designer"
+    PRODUCT_NAME "Super VST Designer"
     COMPANY_NAME "Jade Audio"
     BUNDLE_ID "com.jadeaudio.vstdesigner"
 )
@@ -39,6 +39,8 @@ target_sources(VSTDesigner PRIVATE
     Source/CodeExporterAPI.h
     Source/PresetManager.cpp
     Source/PresetManager.h
+    Source/ReferenceSynth.cpp
+    Source/ReferenceSynth.h
 )
 
 juce_generate_juce_header(VSTDesigner)
@@ -57,6 +59,12 @@ target_link_libraries(VSTDesigner PRIVATE
     juce::juce_core
     juce::juce_data_structures
     juce::juce_events
+    juce::juce_audio_basics
+    juce::juce_audio_devices
+    juce::juce_audio_formats
+    juce::juce_audio_processors
+    juce::juce_audio_utils
+    juce::juce_dsp
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags
